@@ -1,0 +1,137 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  WarmHands - Atomic Cold-Wave Winter Relief Dispatch Platform
+  Uses Amazon DynamoDB (Optimistic Concurrency Control), AWS Cedar (@cedar-policy/cedar-wasm),
+  Amazon SNS, and Amazon Bedrock Converse API.
+
+Parameters:
+  UseBedrock:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Enable Amazon Bedrock Converse API for natural-language field report parsing
+  BedrockModelId:
+    Type: String
+    Default: 'apac.amazon.nova-lite-v1:0'
+    Description: Amazon Bedrock foundation model ID in ap-south-1
+
+Globals:
+  Function:
+    Timeout: 20
+    MemorySize: 512
+    Runtime: nodejs22.x
+    Architectures:
+      - x86_64
+
+Resources:
+  WarmHandsHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowHeaders:
+          - Content-Type
+          - Idempotency-Key
+          - Authorization
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - OPTIONS
+
+  WarmHandsBundlesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: WarmHandsBundles
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: bundleId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: bundleId
+          KeyType: HASH
+
+  WarmHandsSheltersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: WarmHandsShelters
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: shelterId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: shelterId
+          KeyType: HASH
+
+  WarmHandsAuditTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: WarmHandsAudit
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: auditId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: auditId
+          KeyType: HASH
+
+  WarmHandsDispatchTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: warmhands-dispatch-alerts
+      DisplayName: WarmHands Cold-Wave Dispatch Alerts
+
+  WarmHandsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: warmhands-api
+      CodeUri: backend/
+      Handler: src/lambda.handler
+      Description: WarmHands Express API wrapped via serverless-http with Cedar Policy engine
+      Environment:
+        Variables:
+          AWS_MODE: aws
+          BUNDLES_TABLE: !Ref WarmHandsBundlesTable
+          SHELTERS_TABLE: !Ref WarmHandsSheltersTable
+          AUDIT_TABLE: !Ref WarmHandsAuditTable
+          SNS_TOPIC_NAME: warmhands-dispatch-alerts
+          SNS_TOPIC_ARN: !Ref WarmHandsDispatchTopic
+          USE_BEDROCK: !Ref UseBedrock
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmHandsBundlesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmHandsSheltersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmHandsAuditTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt WarmHandsDispatchTopic.TopicName
+        - Statement:
+            - Sid: AllowBedrockConverse
+              Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource: '*'
+      Events:
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmHandsHttpApi
+            Path: /api/{proxy+}
+            Method: ANY
+
+Outputs:
+  WarmHandsApiUrl:
+    Description: HTTP API Gateway endpoint URL
+    Value: !Sub 'https://${WarmHandsHttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  BundlesTableName:
+    Value: !Ref WarmHandsBundlesTable
+  SheltersTableName:
+    Value: !Ref WarmHandsSheltersTable
+  AuditTableName:
+    Value: !Ref WarmHandsAuditTable
+  DispatchTopicArn:
+    Value: !Ref WarmHandsDispatchTopic

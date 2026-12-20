@@ -1,0 +1,23 @@
+{
+  "name": "warmhands-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "WarmHands Express + AWS Lambda backend with DynamoDB OCC, AWS Cedar WASM, SNS, and Bedrock",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test tests/verify.test.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.750.0",
+    "@aws-sdk/client-dynamodb": "^3.750.0",
+    "@aws-sdk/client-sns": "^3.750.0",
+    "@aws-sdk/lib-dynamodb": "^3.750.0",
+    "@cedar-policy/cedar-wasm": "^4.3.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "serverless-http": "^3.2.0"
+  }
+}
